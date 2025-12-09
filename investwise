@@ -1,0 +1,674 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="investwise"
+mkdir -p "$APP_DIR"
+cd "$APP_DIR"
+
+# Root files
+cat > package.json <<'JSON'
+{
+  "name": "investwise",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.9.1",
+    "next": "14.2.5",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "prisma": "^5.9.1",
+    "stripe": "^14.0.0",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^5.4.5"
+  }
+}
+JSON
+
+cat > README.md <<'MD'
+# InvestWise
+
+Transportable project generator. After you run `create_investwise.sh`, do:
+
+1. `cd investwise`
+2. `npm i`
+3. Set `.env.local` (see below)
+4. `npm run prisma:generate && npm run prisma:migrate`
+5. `npm run dev`
+
+## Env vars (.env.local)
+DATABASE_URL=postgresql://user:pass@host:port/db
+STRIPE_SECRET=sk_live_...
+NEXT_PUBLIC_STRIPE_PRICE_MONTHLY=price_...
+NEXT_PUBLIC_STRIPE_PRICE_ANNUAL=price_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+NEXT_PUBLIC_PAYPAL_CLIENT_ID=YOUR_PAYPAL_CLIENT_ID
+PAYPAL_CLIENT_ID=YOUR_PAYPAL_CLIENT_ID
+PAYPAL_CLIENT_SECRET=YOUR_PAYPAL_CLIENT_SECRET
+NEXTAUTH_SECRET=generate_a_strong_secret
+NEXTAUTH_URL=http://localhost:3000
+MD
+
+cat > tailwind.config.js <<'JS'
+module.exports = {
+  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      colors: {
+        navy: "#1A1F36",
+        emerald: "#2ECC71",
+        coral: "#FF6F61",
+        gold: "#F4C542",
+        ivory: "#F9F9F6",
+        charcoal: "#2C2C2C"
+      },
+      fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui"] },
+      boxShadow: { soft: "0 8px 24px rgba(0,0,0,0.12)" }
+    }
+  }
+};
+JS
+
+cat > tsconfig.json <<'JSON'
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["dom", "es2020"],
+    "module": "esnext",
+    "jsx": "preserve",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": { "@/*": ["./*"] }
+  }
+}
+JSON
+
+mkdir -p public
+cat > public/logo.svg <<'SVG'
+<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="4" y="4" width="40" height="40" rx="10" fill="#1A1F36"/>
+  <path d="M12 30l8-12 6 9 4-6 6 9" stroke="#2ECC71" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+SVG
+
+cat > public/og-image.jpg <<'BIN'
+This is a placeholder. Replace with a real image.
+BIN
+
+mkdir -p prisma
+cat > prisma/schema.prisma <<'PRISMA'
+datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+generator client { provider = "prisma-client-js" }
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  role          Role     @default(STUDENT)
+  subscriptions Subscription[]
+  progress      Progress[]
+  createdAt     DateTime @default(now())
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  summary     String
+  coverUrl    String?
+  isPublished Boolean   @default(false)
+  lessons     Lesson[]
+  createdAt   DateTime  @default(now())
+}
+
+model Lesson {
+  id          String   @id @default(cuid())
+  courseId    String
+  index       Int
+  title       String
+  videoUrl    String
+  transcript  String
+  resources   Json
+  preview     Boolean   @default(false)
+  Course      Course    @relation(fields: [courseId], references: [id])
+}
+
+model Subscription {
+  id            String   @id @default(cuid())
+  userId        String
+  stripeSubId   String?  @unique
+  paypalSubId   String?  @unique
+  status        SubStatus
+  plan          Plan
+  currentPeriodEnd DateTime
+  createdAt     DateTime @default(now())
+  User          User     @relation(fields: [userId], references: [id])
+}
+
+model Progress {
+  id        String   @id @default(cuid())
+  userId    String
+  lessonId  String
+  completed Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+  User      User     @relation(fields: [userId], references: [id])
+  Lesson    Lesson   @relation(fields: [lessonId], references: [id])
+}
+
+enum Role { STUDENT INSTRUCTOR ADMIN }
+enum SubStatus { ACTIVE PAST_DUE CANCELED INCOMPLETE }
+enum Plan { MONTHLY ANNUAL }
+PRISMA
+
+mkdir -p lib
+cat > lib/prisma.ts <<'TS'
+import { PrismaClient } from "@prisma/client";
+export const prisma = new PrismaClient();
+TS
+
+cat > lib/auth.ts <<'TS'
+// Placeholder for NextAuth config (email/OAuth) if you add auth later.
+export {};
+TS
+
+cat > lib/payments.ts <<'TS'
+// Map payment providers to user accounts (to implement in production).
+export {};
+TS
+
+mkdir -p app/(marketing) app/join app/courses app/courses/[slug] app/account app/legal/disclaimer app/legal/privacy app/legal/terms app/api/stripe/checkout app/api/stripe/webhook app/api/paypal/checkout app/api/paypal/capture
+
+cat > app/globals.css <<'CSS'
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #1A1F36;
+  --text: #F9F9F6;
+  --muted: #C6C8CF;
+  --primary: #2ECC71;
+  --accent: #FF6F61;
+  --premium: #F4C542;
+  --surface: #111423;
+  --border: #2C3147;
+}
+
+html, body { background: var(--bg); color: var(--text); }
+.container { width: min(1100px, 92%); margin-inline: auto; }
+.btn { @apply inline-flex items-center justify-center rounded-lg px-4 py-2 font-semibold; }
+.btn-primary { background: var(--accent); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
+.btn-outline { @apply ring-1 ring-white/20; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1rem; box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
+.gradient-cta { background: linear-gradient(135deg, var(--primary), var(--premium)); color: var(--bg); }
+CSS
+
+cat > app/(marketing)/layout.tsx <<'TSX'
+import "../globals.css";
+import Header from "@/components/Header";
+import Footer from "@/components/Footer";
+
+export const metadata = {
+  title: "InvestWise — Learn to invest like the greats",
+  description: "Practical investing education. Value, Growth, Indexing, Macro, and Risk.",
+  openGraph: { title: "InvestWise", description: "Investing education for modern learners." },
+};
+
+export default function MarketingLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Header />
+        {children}
+        <Footer />
+      </body>
+    </html>
+  );
+}
+TSX
+
+cat > app/(marketing)/page.tsx <<'TSX'
+export default function Home() {
+  return (
+    <main className="space-y-20">
+      <section className="relative">
+        <div className="container py-20">
+          <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight">
+            InvestWise: Learn to invest like the greats.
+          </h1>
+          <p className="mt-4 max-w-2xl text-gray-300">
+            Practical strategies inspired by Buffett, Lynch, Dalio, and Bogle—translated for today’s markets.
+          </p>
+          <div className="mt-8 flex gap-4">
+            <a href="/join" className="rounded-xl gradient-cta px-6 py-3 font-semibold shadow-soft">Start 7‑day free trial</a>
+            <a href="/courses" className="rounded-xl btn-outline px-6 py-3">Browse courses</a>
+          </div>
+        </div>
+        <div className="absolute inset-0 -z-10 blur-3xl opacity-30" style={{ background: "radial-gradient(circle at 20% 20%, #2ECC71, transparent 40%), radial-gradient(circle at 80% 30%, #F4C542, transparent 40%)" }} />
+      </section>
+
+      <section className="container">
+        <h2 className="text-2xl font-bold">Course highlights</h2>
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="card"><h3 className="text-xl font-semibold">Value Foundations</h3><p className="mt-2 text-gray-300">Intrinsic value, margin of safety, moats—hands‑on DCF and checklist practice.</p></div>
+          <div className="card"><h3 className="text-xl font-semibold">Growth & Compounding</h3><p className="mt-2 text-gray-300">Unit economics, retention, durable growth signals, narrative vs numbers.</p></div>
+          <div className="card"><h3 className="text-xl font-semibold">Indexing & All Weather</h3><p className="mt-2 text-gray-300">Low‑cost indexing, asset allocation, risk parity concepts, regime diversification.</p></div>
+        </div>
+      </section>
+
+      <section className="container">
+        <h2 className="text-2xl font-bold">What you’ll get</h2>
+        <ul className="mt-4 grid gap-3 md:grid-cols-2">
+          <li><strong>Lessons:</strong> Video, transcripts, worksheets</li>
+          <li><strong>Community:</strong> Weekly office hours + case challenges</li>
+          <li><strong>Tools:</strong> Screeners, valuation models</li>
+          <li><strong>Certificate:</strong> Completion credential</li>
+        </ul>
+      </section>
+    </main>
+  );
+}
+TSX
+
+mkdir -p components
+cat > components/Header.tsx <<'TSX'
+export default function Header() {
+  return (
+    <header className="border-b border-white/10">
+      <nav className="container py-4 flex items-center justify-between">
+        <a href="/" className="flex items-center gap-2">
+          <img src="/logo.svg" alt="" className="w-7 h-7" />
+          <span className="font-bold">InvestWise</span>
+        </a>
+        <ul className="flex items-center gap-4">
+          <li><a href="/courses" className="hover:underline">Courses</a></li>
+          <li><a href="/join" className="btn btn-primary">Start trial</a></li>
+        </ul>
+      </nav>
+    </header>
+  );
+}
+TSX
+
+cat > components/Footer.tsx <<'TSX'
+export default function Footer() {
+  return (
+    <footer className="border-t border-white/10">
+      <div className="container py-8 flex items-center justify-between text-sm text-gray-300">
+        <p>© {new Date().getFullYear()} InvestWise</p>
+        <ul className="flex gap-4">
+          <li><a href="/legal/disclaimer">Disclaimer</a></li>
+          <li><a href="/legal/privacy">Privacy</a></li>
+          <li><a href="/legal/terms">Terms</a></li>
+        </ul>
+      </div>
+    </footer>
+  );
+}
+TSX
+
+cat > components/CourseCard.tsx <<'TSX'
+type Props = { title: string; summary: string; slug: string; coverUrl?: string };
+export default function CourseCard({ title, summary, slug, coverUrl }: Props) {
+  return (
+    <article className="card">
+      {coverUrl && <img src={coverUrl} alt="" className="w-full h-40 object-cover rounded-md" />}
+      <h3 className="mt-3 text-xl font-semibold">{title}</h3>
+      <p className="mt-1 text-gray-300">{summary}</p>
+      <a href={`/courses/${slug}`} className="mt-4 inline-block gradient-cta px-3 py-2 rounded-md font-semibold">View course</a>
+    </article>
+  );
+}
+TSX
+
+cat > components/LessonPlayer.tsx <<'TSX'
+export default function LessonPlayer({ videoUrl, transcript }: { videoUrl: string; transcript: string }) {
+  return (
+    <div className="grid md:grid-cols-2 gap-6">
+      <div className="rounded-xl overflow-hidden border border-white/10">
+        <video controls src={videoUrl} className="w-full h-[300px] bg-black" />
+      </div>
+      <div className="card">
+        <h4 className="font-semibold">Transcript</h4>
+        <p className="mt-2 text-gray-300 whitespace-pre-wrap">{transcript}</p>
+      </div>
+    </div>
+  );
+}
+TSX
+
+cat > app/join/page.tsx <<'TSX'
+"use client";
+import { useEffect } from "react";
+
+export default function Join() {
+  async function subscribe(priceId: string) {
+    const res = await fetch("/api/stripe/checkout", {
+      method: "POST",
+      body: JSON.stringify({
+        priceId,
+        successUrl: `${location.origin}/account`,
+        cancelUrl: `${location.origin}/join`
+      })
+    });
+    const { url } = await res.json();
+    location.href = url;
+  }
+
+  useEffect(() => {
+    const script = document.createElement("script");
+    script.src = `https://www.paypal.com/sdk/js?client-id=${process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID}&components=buttons&enable-funding=venmo`;
+    script.addEventListener("load", () => {
+      // @ts-ignore
+      paypal.Buttons({
+        createOrder: async () => {
+          const res = await fetch("/api/paypal/checkout", { method: "POST" });
+          const { orderId } = await res.json();
+          return orderId;
+        },
+        onApprove: async (data: any) => {
+          await fetch("/api/paypal/capture", { method: "POST", body: JSON.stringify({ orderId: data.orderID }) });
+          location.href = "/account";
+        }
+      }).render("#paypal-buttons");
+    });
+    document.body.appendChild(script);
+  }, []);
+
+  return (
+    <main className="container py-16">
+      <h1 className="text-3xl font-bold">InvestWise Membership</h1>
+      <p className="mt-2 text-gray-300">Try 7 days free. Cancel anytime.</p>
+
+      <div className="mt-8 grid gap-6 md:grid-cols-2">
+        <div className="card">
+          <h2 className="text-xl font-semibold">Monthly</h2>
+          <p className="mt-2 text-gray-300">$12.99/month</p>
+          <button onClick={() => subscribe(process.env.NEXT_PUBLIC_STRIPE_PRICE_MONTHLY!)} className="mt-6 rounded-lg gradient-cta px-4 py-2">
+            Start free trial
+          </button>
+          <div id="paypal-buttons" className="mt-4" />
+        </div>
+
+        <div className="card">
+          <h2 className="text-xl font-semibold">Annual</h2>
+          <p className="mt-2 text-gray-300">$129.99/year</p>
+          <button onClick={() => subscribe(process.env.NEXT_PUBLIC_STRIPE_PRICE_ANNUAL!)} className="mt-6 rounded-lg px-4 py-2" style={{ background: "var(--premium)", color: "var(--bg)" }}>
+            Go annual
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
+TSX
+
+cat > app/courses/page.tsx <<'TSX'
+import CourseCard from "@/components/CourseCard";
+
+const courses = [
+  { title: "Value Investing Foundations", summary: "Intrinsic value, MOS, moats, owner earnings.", slug: "value-foundations" },
+  { title: "Growth & Compounding", summary: "Unit economics, retention, durable growth signals.", slug: "growth-compounding" },
+  { title: "Indexing & All Weather", summary: "Asset allocation, fees, risk parity intuition.", slug: "index-all-weather" },
+  { title: "Options & Risk Management", summary: "Protective puts, covered calls, position sizing.", slug: "options-risk" }
+];
+
+export default function Courses() {
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">Courses</h1>
+      <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+        {courses.map(c => <CourseCard key={c.slug} {...c} />)}
+      </div>
+    </main>
+  );
+}
+TSX
+
+cat > app/courses/[slug]/page.tsx <<'TSX'
+import LessonPlayer from "@/components/LessonPlayer";
+
+const content: Record<string, { title: string; lessons: { title: string; transcript: string; videoUrl: string; preview?: boolean }[] }> = {
+  "value-foundations": {
+    title: "Value Investing Foundations",
+    lessons: [
+      {
+        title: "Intrinsic value and margin of safety",
+        videoUrl: "/videos/value1.mp4",
+        transcript:
+`Concept: Intrinsic value estimates present value of future cash flows. Because estimates are uncertain, a margin of safety—paying well below value—reduces downside risk.
+
+Walkthrough:
+1) Free cash flow to the firm (FCFF): EBIT(1−t) + Depreciation − CapEx − ΔNWC.
+2) Discount rate: Use WACC as baseline; sanity‑check against implied returns from comparables.
+3) Scenarios: Base, bear, bull with distinct growth and terminal assumptions.
+4) Terminal value: Use normalized earnings or Gordon growth with conservative long‑run growth.
+
+Practice:
+- Normalize five years of financials; compute trailing FCF margins.
+- Sensitivity: If +100 bps discount rate cuts value >15%, reassess risk.
+
+Assignment: One‑page memo: valuation range, key drivers, margin of safety percentage.`,
+        preview: true
+      },
+      {
+        title: "Moats and quality",
+        videoUrl: "/videos/value2.mp4",
+        transcript: "Identify durable advantages: network effects, cost leadership, switching costs, brand. Watch accruals quality, capital allocation discipline."
+      }
+    ]
+  },
+  "growth-compounding": {
+    title: "Growth & Compounding",
+    lessons: [
+      {
+        title: "Finding durable growth",
+        videoUrl: "/videos/growth1.mp4",
+        transcript: "Focus on unit economics, retention (net dollar retention), reinvestment at high ROIC, expanding margins. Beware story over numbers.",
+        preview: true
+      },
+      { title: "Cohort analysis basics", videoUrl: "/videos/growth2.mp4", transcript: "Model cohorts, churn, expansion. Tie to valuation multiples and payback periods." }
+    ]
+  },
+  "index-all-weather": {
+    title: "Indexing & All Weather",
+    lessons: [
+      { title: "Why indexing", videoUrl: "/videos/index1.mp4", transcript: "Low fees, diversification, behavior-aware rules (DCA, rebalance). Long-run cost drag matters.", preview: true },
+      { title: "Portfolio construction", videoUrl: "/videos/index2.mp4", transcript: "Age-appropriate allocations, risk budgets, simple rebalancing schedules." }
+    ]
+  },
+  "options-risk": {
+    title: "Options & Risk Management",
+    lessons: [
+      { title: "Protective puts and covered calls", videoUrl: "/videos/options1.mp4", transcript: "Hedging basics: cost vs benefit, collars for downside protection.", preview: true },
+      { title: "Position sizing and drawdowns", videoUrl: "/videos/options2.mp4", transcript: "Kelly intuition, max drawdown planning, diversification of risk sources." }
+    ]
+  }
+};
+
+export default function CourseDetail({ params }: { params: { slug: string } }) {
+  const course = content[params.slug];
+  if (!course) return <main className="container py-12"><p>Course not found.</p></main>;
+
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">{course.title}</h1>
+      <p className="mt-2 text-gray-300">Preview select lessons. Full access with membership.</p>
+      <div className="mt-8 space-y-10">
+        {course.lessons.map((l, i) => (
+          <section key={i} className="space-y-3">
+            <h2 className="text-xl font-semibold">{l.title}{l.preview ? " (Preview)" : ""}</h2>
+            <LessonPlayer videoUrl={l.videoUrl} transcript={l.transcript} />
+          </section>
+        ))}
+      </div>
+      <div className="mt-10">
+        <a href="/join" className="gradient-cta px-5 py-3 rounded-lg font-semibold">Unlock all lessons</a>
+      </div>
+      <p className="mt-6 text-sm text-gray-400">Educational content only. Not financial advice.</p>
+    </main>
+  );
+}
+TSX
+
+cat > app/account/page.tsx <<'TSX'
+export default function Account() {
+  const subActive = true; // replace with real subscription check
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">Your Account</h1>
+      <p className="mt-2 text-gray-300">Manage membership and track progress.</p>
+      <div className="mt-8 grid md:grid-cols-2 gap-6">
+        <div className="card">
+          <h2 className="text-xl font-semibold">Membership</h2>
+          <p className="mt-2">{subActive ? "Active" : "Inactive"}</p>
+          <a href="#" className="mt-4 inline-block btn btn-outline px-3 py-2">Manage billing</a>
+        </div>
+        <div className="card">
+          <h2 className="text-xl font-semibold">Progress</h2>
+          <p className="mt-2 text-gray-300">Track completed lessons and download certificates.</p>
+        </div>
+      </div>
+    </main>
+  );
+}
+TSX
+
+cat > app/legal/disclaimer/page.tsx <<'TSX'
+export default function Disclaimer() {
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">Educational disclaimer</h1>
+      <p className="mt-4 text-gray-300">
+        InvestWise provides general educational information about investing. We do not provide personalized financial advice, recommendations, or fiduciary services. Investing involves risk, including possible loss of principal.
+      </p>
+    </main>
+  );
+}
+TSX
+
+cat > app/legal/privacy/page.tsx <<'TSX'
+export default function Privacy() {
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">Privacy policy</h1>
+      <p className="mt-4 text-gray-300">We respect your privacy and handle data in accordance with applicable laws. This site uses payment processors to manage transactions; refer to their policies for details.</p>
+    </main>
+  );
+}
+TSX
+
+cat > app/legal/terms/page.tsx <<'TSX'
+export default function Terms() {
+  return (
+    <main className="container py-12">
+      <h1 className="text-3xl font-bold">Terms of service</h1>
+      <p className="mt-4 text-gray-300">By using InvestWise, you agree to our terms, including acceptable use, billing, refunds, and limitations of liability.</p>
+    </main>
+  );
+}
+TSX
+
+mkdir -p app/api/stripe/checkout
+cat > app/api/stripe/checkout/route.ts <<'TS'
+import Stripe from "stripe";
+import { NextResponse } from "next/server";
+
+const stripe = new Stripe(process.env.STRIPE_SECRET!, { apiVersion: "2024-11-20" });
+
+export async function POST(req: Request) {
+  const { priceId, successUrl, cancelUrl } = await req.json();
+
+  const session = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer_creation: "if_required",
+    line_items: [{ price: priceId, quantity: 1 }],
+    success_url: successUrl,
+    cancel_url: cancelUrl,
+    allow_promotion_codes: true,
+    subscription_data: { trial_period_days: 7 }
+  });
+
+  return NextResponse.json({ url: session.url });
+}
+TS
+
+mkdir -p app/api/stripe/webhook
+cat > app/api/stripe/webhook/route.ts <<'TS'
+import Stripe from "stripe";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+
+export async function POST(req: Request) {
+  const sig = req.headers.get("stripe-signature")!;
+  const buf = await req.text();
+  const stripe = new Stripe(process.env.STRIPE_SECRET!, { apiVersion: "2024-11-20" });
+  const event = stripe.webhooks.constructEvent(buf, sig, process.env.STRIPE_WEBHOOK_SECRET!);
+
+  if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.created") {
+    const sub = event.data.object as Stripe.Subscription;
+    await prisma.subscription.upsert({
+      where: { stripeSubId: sub.id },
+      create: {
+        stripeSubId: sub.id,
+        userId: "", // TODO: map Stripe customer to user
+        status: sub.status.toUpperCase() as any,
+        plan: sub.items.data[0]?.price?.recurring?.interval === "year" ? "ANNUAL" : "MONTHLY",
+        currentPeriodEnd: new Date(sub.current_period_end * 1000)
+      },
+      update: {
+        status: sub.status.toUpperCase() as any,
+        currentPeriodEnd: new Date(sub.current_period_end * 1000)
+      }
+    });
+  }
+
+  return NextResponse.json({ received: true });
+}
+TS
+
+mkdir -p app/api/paypal/checkout
+cat > app/api/paypal/checkout/route.ts <<'TS'
+import { NextResponse } from "next/server";
+
+export async function POST() {
+  // TODO: Create PayPal order server-side via Orders API
+  const orderId = "MOCK_ORDER_ID";
+  return NextResponse.json({ orderId });
+}
+TS
+
+mkdir -p app/api/paypal/capture
+cat > app/api/paypal/capture/route.ts <<'TS'
+import { NextResponse } from "next/server";
+
+export async function POST(req: Request) {
+  const { orderId } = await req.json();
+  // TODO: Capture order via PayPal API and grant membership
+  return NextResponse.json({ captured: true, orderId });
+}
+TS
+
+# Videos placeholders (replace with real hosted URLs or static files)
+mkdir -p public/videos
+for f in value1.mp4 value2.mp4 growth1.mp4 growth2.mp4 index1.mp4 index2.mp4 options1.mp4 options2.mp4; do
+  echo "Placeholder video: replace with hosted URL or actual file." > "public/videos/$f"
+done
+
+echo "Done. Next steps:"
+echo "1) cd investwise"
+echo "2) npm i"
+echo "3) set .env.local (see README.md)"
+echo "4) npx prisma generate && npx prisma migrate dev"
+echo "5) npm run dev"
